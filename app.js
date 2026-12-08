@@ -114,24 +114,36 @@ function renderQr(text) {
 }
 
 async function collectReadableStream(readable) {
-  const reader = readable.getReader();
   const chunks = [];
-  let total = 0;
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    total += value.length;
+  const reader = readable.getReader();
+  
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(new Uint8Array(value));
+      }
+    }
+  } catch (error) {
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-
+  
+  // Merge chunks
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.length;
+  }
+  
   const merged = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
     merged.set(chunk, offset);
     offset += chunk.length;
   }
-
+  
   return merged;
 }
 
@@ -158,12 +170,35 @@ async function compressForShare(text) {
     return `U1:${bytesToBase64(input)}`;
   }
 
-  const cs = new CompressionStream("deflate-raw");
-  const writer = cs.writable.getWriter();
-  await writer.write(input);
-  await writer.close();
-  const compressed = await collectReadableStream(cs.readable);
-  return `C1:${bytesToBase64(compressed)}`;
+  // Create a timeout promise
+  const timeoutPromise = new Promise((_, reject) => {
+    setTimeout(() => reject(new Error("Compression timeout")), 3000);
+  });
+
+  try {
+    const cs = new CompressionStream("deflate-raw");
+    
+    const compressionPromise = (async () => {
+      const writer = cs.writable.getWriter();
+      try {
+        await writer.write(input);
+        await writer.close();
+      } finally {
+        try {
+          writer.releaseLock();
+        } catch (e) {
+          // Already released
+        }
+      }
+      
+      const compressed = await collectReadableStream(cs.readable);
+      return `C1:${bytesToBase64(compressed)}`;
+    })();
+    
+    return await Promise.race([compressionPromise, timeoutPromise]);
+  } catch (error) {
+    return `U1:${bytesToBase64(input)}`;
+  }
 }
 
 async function decompressSharedCode(text) {
@@ -190,12 +225,16 @@ async function decompressSharedCode(text) {
     throw new Error("このブラウザは圧縮コード復元に未対応です。別ブラウザをご利用ください。");
   }
 
-  const ds = new DecompressionStream("deflate-raw");
-  const writer = ds.writable.getWriter();
-  await writer.write(bytes);
-  await writer.close();
-  const decompressed = await collectReadableStream(ds.readable);
-  return new TextDecoder().decode(decompressed);
+  try {
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    await writer.write(bytes);
+    await writer.close();
+    const decompressed = await collectReadableStream(ds.readable);
+    return new TextDecoder().decode(decompressed);
+  } catch (error) {
+    throw new Error(`コード復元エラー: ${error.message}`);
+  }
 }
 
 async function encodeDescription(description) {
@@ -381,32 +420,36 @@ function renderReceivedFilePanel() {
 }
 
 async function startAsHost() {
-  mode = "host";
-  modeLabel.textContent = "現在: 送信側（ホスト）";
-  applyCodeBtn.textContent = "Answerを適用して接続";
-  applyCodeBtn.disabled = false;
-  scanQrBtn.disabled = false;
-  outgoingCode.value = "";
-  incomingCode.value = "";
-  clearQr();
-  resetTransferUi();
+  try {
+    mode = "host";
+    modeLabel.textContent = "現在: 送信側（ホスト）";
+    applyCodeBtn.textContent = "Answerを適用して接続";
+    applyCodeBtn.disabled = false;
+    scanQrBtn.disabled = false;
+    outgoingCode.value = "";
+    incomingCode.value = "";
+    clearQr();
+    resetTransferUi();
 
-  setupPeerConnection();
-  dataChannel = peerConnection.createDataChannel("file-transfer");
-  setupDataChannelHandlers();
+    setupPeerConnection();
+    dataChannel = peerConnection.createDataChannel("file-transfer");
+    setupDataChannelHandlers();
 
-  setStatus("waiting", "待機中");
+    setStatus("waiting", "待機中");
 
-  const offer = await peerConnection.createOffer();
-  await peerConnection.setLocalDescription(offer);
-  await waitForIceComplete(peerConnection);
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+    await waitForIceComplete(peerConnection);
+    const code = await encodeDescription(peerConnection.localDescription);
+    outgoingCode.value = code;
+    copyCodeBtn.disabled = false;
+    renderQr(code);
 
-  const code = await encodeDescription(peerConnection.localDescription);
-  outgoingCode.value = code;
-  copyCodeBtn.disabled = false;
-  renderQr(code);
-
-  notify("info", "Offerを生成しました。相手に共有してください。");
+    notify("info", "Offerを生成しました。相手に共有してください。");
+  } catch (error) {
+    notify("error", `ホスト開始エラー: ${error.message}`);
+    throw error;
+  }
 }
 
 async function startAsGuest() {
