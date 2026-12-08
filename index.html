@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>P2P File Transfer</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main class="container">
+      <header class="header card">
+        <h1>P2P File Transfer</h1>
+        <p>サーバーレス WebRTC ファイル転送（コピペ / QR 接続）</p>
+        <div class="status-row">
+          <span>接続状態:</span>
+          <span id="statusBadge" class="badge disconnected">未接続</span>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2>1. モード選択</h2>
+        <div class="mode-buttons">
+          <button id="startHostBtn" type="button">送信側（ホスト）として開始</button>
+          <button id="startGuestBtn" type="button">受信側（ゲスト）として参加</button>
+        </div>
+        <p id="modeLabel" class="muted">モード未選択</p>
+      </section>
+
+      <section class="grid-two">
+        <article class="card">
+          <h2>2. コード表示（Offer / Answer）</h2>
+          <textarea id="outgoingCode" rows="7" readonly placeholder="ここに圧縮済みコードが表示されます"></textarea>
+          <div class="row">
+            <button id="copyCodeBtn" type="button" disabled>コピー</button>
+            <span id="copyFeedback" class="muted"></span>
+          </div>
+          <div id="qrContainer" class="qr-container"></div>
+        </article>
+
+        <article class="card">
+          <h2>3. コード入力（Offer / Answer）</h2>
+          <textarea id="incomingCode" rows="7" placeholder="相手から受け取った圧縮コードを貼り付け"></textarea>
+          <div class="row wrap">
+            <button id="applyCodeBtn" type="button" disabled>コードを適用</button>
+            <button id="scanQrBtn" type="button" disabled>カメラでQRコードをスキャン</button>
+            <button id="stopScanBtn" type="button" class="secondary" disabled>スキャン停止</button>
+          </div>
+          <div id="scannerArea" class="scanner hidden">
+            <video id="qrVideo" playsinline muted></video>
+            <canvas id="qrCanvas" class="hidden"></canvas>
+            <p class="muted">QRコードを枠内に収めてください</p>
+          </div>
+        </article>
+      </section>
+
+      <section class="card">
+        <h2>4. ファイル送信</h2>
+        <label id="dropZone" class="drop-zone" for="fileInput">
+          <input id="fileInput" type="file" />
+          <span>ドラッグ＆ドロップ、またはタップしてファイルを選択</span>
+        </label>
+        <div class="row">
+          <button id="sendFileBtn" type="button" disabled>選択ファイルを送信</button>
+          <span id="selectedFileInfo" class="muted">未選択</span>
+        </div>
+        <div class="progress-block">
+          <label for="sendProgress">送信進捗</label>
+          <progress id="sendProgress" max="100" value="0"></progress>
+          <span id="sendProgressText" class="mono">0%</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>5. ファイル受信</h2>
+        <div class="progress-block">
+          <label for="receiveProgress">受信進捗</label>
+          <progress id="receiveProgress" max="100" value="0"></progress>
+          <span id="receiveProgressText" class="mono">0%</span>
+        </div>
+        <div id="receivedFilePanel" class="received-panel hidden">
+          <p>ファイル名: <span id="receivedName"></span></p>
+          <p>サイズ: <span id="receivedSize"></span></p>
+          <p>拡張子: <span id="receivedExt"></span></p>
+          <p id="dangerWarning" class="danger hidden"></p>
+          <button id="saveFileBtn" type="button">保存する</button>
+        </div>
+      </section>
+
+      <section id="notificationArea" class="card notifications" aria-live="polite"></section>
+    </main>
+
+    <footer class="footer">
+      <p>
+        このアプリはP2P通信のため、サーバーにデータは保存されません。通信相手にはIPアドレスが開示されるため、信頼できる相手とのみ利用してください。開発者は一切の責任を負いません。
+      </p>
+    </footer>
+  </body>
+</html>
